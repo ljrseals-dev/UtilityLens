@@ -1,0 +1,36 @@
+// Paste into a Custom node (Output: CMOT Float3) in a Post Process material.
+// Inputs (exact names): UV (ScreenPosition > ViewportUV), Scene (SceneTexture:PostProcessInput0, only to enable lookup),
+// HFovDeg, Lambda, Barrel, Chroma, Vignette, Miniature, FocusY, FocusH, Aspect
+float tx = tan(clamp(HFovDeg, 1.0, 170.0) * 0.00872664626);
+float ty = tx / Aspect;
+float R  = sqrt(tx*tx + ty*ty);
+float2 p = (UV * 2.0 - 1.0) * float2(tx, ty);
+float q  = length(p);
+float l  = saturate(Lambda);
+float k  = (1.0 - l) * (sqrt(1.0 + R*R) + 1.0);
+float r  = 0.0;
+[unroll] for (int i = 0; i < 10; i++)
+{
+    float s = sqrt(1.0 + r*r);
+    r -= (l*r + k*r/(s + 1.0) - q) / (l + k/(s*(s + 1.0)));
+}
+float n = q / R;
+float d = max(0.0, abs(UV.y - FocusY) - FocusH);
+float blur = Miniature * min(1.0, d / 0.25);
+float3 col = 0.0;
+[loop] for (int c = 0; c < 3; c++)
+{
+    float rc = r * (1.0 + Barrel*(n*n - 1.0) + Chroma*(c - 1)*n*n);
+    float2 src = q < 1e-6 ? UV : p * (rc / q) / float2(tx, ty) * 0.5 + 0.5;
+    float sum = 0.0;
+    [loop] for (int t = 0; t < 17; t++)
+    {
+        float a = t * 2.39996323;
+        float2 o = float2(cos(a) / Aspect, sin(a)) * blur * sqrt(t / 16.0);
+        float2 st = ViewportUVToSceneTextureUV(saturate(src + o), PPI_PostProcessInput0);
+        sum += SceneTextureLookup(st, PPI_PostProcessInput0, false)[c];
+    }
+    col[c] = sum / 17.0;
+}
+float2 e = UV * 2.0 - 1.0;
+return col * (1.0 - Vignette * min(1.0, dot(e, e) * 0.5));
